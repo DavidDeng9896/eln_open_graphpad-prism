@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8"/>
+    <title>Prism 附件预览 · 本地编辑</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; padding: 32px 24px; font: 14px/1.6 -apple-system, "PingFang SC", sans-serif; background: #f5f6f8; color: #1f2430; }
+        .wrap { max-width: 760px; margin: 0 auto; }
+        h1 { font-size: 22px; margin: 0 0 6px; }
+        .sub { color: #667085; margin-bottom: 20px; }
+        .card { background: #fff; border: 1px solid #e4e7ec; border-radius: 12px; padding: 18px; margin-bottom: 16px; box-shadow: 0 1px 2px rgba(16,24,40,.04); }
+        .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+        .file { display: flex; align-items: center; gap: 8px; min-width: 0; }
+        .drop { border: 1.5px dashed #cbd5e1; border-radius: 10px; padding: 18px; margin-top: 14px; text-align: center; color: #667085; cursor: pointer; transition: .15s; }
+        .drop.hidden { display: none; }
+        .drop:hover, .drop.over { border-color: #2b6cff; background: #f5f8ff; color: #2b6cff; }
+        .drop input { display: none; }
+        .asset { display: none; }
+        .asset.show { display: block; }
+        .name { font-weight: 600; font-size: 15px; max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .badge { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #ecfdf3; color: #067647; }
+        .badge[hidden] { display: none; }
+        .tabs { display: flex; gap: 6px; margin-top: 14px; overflow-x: auto; padding-bottom: 2px; }
+        .tabs.hidden { display: none; }
+        .tab { flex: 0 0 auto; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid #e4e7ec; background: #fff; color: #475467; border-radius: 8px; padding: 6px 12px; font-size: 12px; }
+        .tab.active { background: #2b6cff; border-color: #2b6cff; color: #fff; }
+        .preview { width: 100%; min-height: 220px; margin-top: 14px; border: 1px solid #eef0f3; border-radius: 8px; background: #fbfbfc; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+        .preview img { max-width: 100%; display: block; }
+        .preview .empty { color: #98a2b3; }
+        .meta { color: #667085; font-size: 12px; margin-top: 10px; }
+        .actions { display: flex; gap: 8px; margin: 0; flex-wrap: wrap; }
+        button { font: inherit; border: 1px solid #d0d5dd; background: #fff; border-radius: 8px; padding: 7px 12px; cursor: pointer; font-size: 13px; }
+        button.primary { background: #2b6cff; border-color: #2b6cff; color: #fff; }
+        button:disabled { opacity: .5; cursor: not-allowed; }
+        .icon-btn { width: 34px; height: 34px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+        .icon-btn svg { width: 16px; height: 16px; stroke-width: 2; }
+        .icon-btn.active { background: #eaf0ff; border-color: #b2ccff; color: #2b6cff; }
+        .icon-btn.danger:hover:not(:disabled) { background: #fef3f2; border-color: #fda29b; color: #b42318; }
+        #log { white-space: pre-wrap; font: 12px/1.6 ui-monospace, Menlo, monospace; color: #475467; background: #fff; border: 1px solid #e4e7ec; border-radius: 8px; padding: 12px; max-height: 220px; overflow: auto; }
+    </style>
+</head>
+<body>
+<div class="wrap">
+    <h1>Prism 附件</h1>
+    <div class="sub">上传 Prism 工程 → 自动生成预览 → 点铅笔图标用 Prism 打开 → 保存后自动替换附件并刷新预览。</div>
+
+    <div class="card">
+        <div class="head">
+            <div class="file">
+                <span class="name" id="asset-name">未选择文件</span>
+                <span class="badge" id="asset-ver" hidden>v1</span>
+            </div>
+            <div class="actions">
+                <button class="primary icon-btn" id="edit" disabled title="本地编辑" aria-label="本地编辑">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 20h9"/>
+                        <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>
+                    </svg>
+                </button>
+                <button class="icon-btn" id="refresh" disabled title="刷新预览" aria-label="刷新预览">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/>
+                        <path d="M21 3v5h-5"/>
+                        <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/>
+                        <path d="M8 16H3v5"/>
+                    </svg>
+                </button>
+                <button class="icon-btn" id="download" disabled title="下载附件" aria-label="下载附件">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                        <path d="M7 10l5 5 5-5"/>
+                        <path d="M12 15V3"/>
+                    </svg>
+                </button>
+                <button class="icon-btn danger" id="delete" disabled title="清除附件" aria-label="清除附件">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M3 6h18"/>
+                        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>
+                        <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+                        <path d="M10 11v6"/>
+                        <path d="M14 11v6"/>
+                    </svg>
+                </button>
+            </div>
+        </div>
+
+        <div class="drop" id="drop">
+            把 .prism / .pzfx 拖到这里，或点击选择文件
+        </div>
+
+        <div class="tabs hidden" id="tabs"></div>
+
+        <div class="preview" id="preview"><span class="empty">选择 .prism 文件后自动生成预览</span></div>
+        <div class="meta" id="meta"></div>
+        <input type="file" id="file" accept=".prism,.pzfx,.prz" hidden/>
+    </div>
+
+    <div id="log">就绪</div>
+</div>
+
+<script>
+(function () {
+    var API = '/api/prism';
+    var cfg = null;
+    var asset = null;   // {id, name, url, version, size, sha1, previewUrl}
+    var localFile = null;
+    var localPath = '';
+    var polling = 0;
+    var lastMtime = '';
+    var watchArmedAt = 0;
+    var editing = false;
+    var uploadSeq = 0;
+
+    var $ = function (id) { return document.getElementById(id); };
+    function log(msg) {
+        $('log').textContent += '\n' + new Date().toLocaleTimeString() + '  ' + msg;
+        $('log').scrollTop = $('log').scrollHeight;
+    }
+
+    function api(url, opts) {
+        return fetch(url, opts).then(function (r) { return r.json(); });
+    }
+
+    function bridge(path, options) {
+        options = options || {};
+        var headers = { 'Content-Type': 'application/json' };
+        if (cfg.token) headers['x-prism-token'] = cfg.token;
+        return fetch(cfg.url.replace(/\/+$/, '') + path, {
+            method: options.method || (options.body ? 'POST' : 'GET'),
+            headers: headers,
+            body: options.body ? JSON.stringify(options.body) : undefined,
+            mode: 'cors'
+        }).then(function (res) {
+            if (!res.ok) {
+                return res.text().then(function (t) { throw new Error(t || ('HTTP ' + res.status)); });
+            }
+            return res;
+        });
+    }
+
+    function uploadAsset(file) {
+        var fd = new FormData();
+        fd.append('file', file, file.name);
+        return api(API + '?action=prismasset', { method: 'POST', body: fd }).then(function (res) {
+            if (res.state !== 'SUCCESS') throw new Error(res.state || '上传失败');
+            return res;
+        });
+    }
+
+    function cacheWrite(file) {
+        return fetch(cfg.url.replace(/\/+$/, '') + '/cache/write', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/octet-stream',
+                'x-prism-token': cfg.token,
+                'x-file-name': file.name
+            },
+            body: file,
+            mode: 'cors'
+        }).then(function (res) {
+            if (!res.ok) return res.text().then(function (t) { throw new Error(t); });
+            return res.json();
+        });
+    }
+
+    function uploadFileUpdate(id, blob, name) {
+        var fd = new FormData();
+        fd.append('id', id);
+        fd.append('file', blob, name);
+        return api(API + '?action=prismassetupdate', { method: 'POST', body: fd }).then(function (res) {
+            if (res.state !== 'SUCCESS') throw new Error(res.state || '附件更新失败');
+            return res;
+        });
+    }
+
+    function applyPreview(out) {
+        if (!out) return false;
+        if (out.graphs && out.graphs.length) asset.graphs = out.graphs;
+        if (out.previews) asset.previews = out.previews;
+        if (out.activeGraph) asset.activeGraph = out.activeGraph;
+        var ver = out.previewVersion || out.version || 0;
+        if (ver) asset.previewVersion = ver;
+        var url = (asset.previews && asset.previews[asset.activeGraph]) || out.previewUrl || out.url || '';
+        if (!url) return false;
+        asset.previewUrl = url;
+        return true;
+    }
+
+    function renderPreview() {
+        if (!asset) {
+            $('preview').innerHTML = '<span class="empty">选择 .prism 文件后自动生成预览</span>';
+            return;
+        }
+        var url = (asset.previews && asset.previews[asset.activeGraph]) || asset.previewUrl;
+        $('preview').innerHTML = url
+            ? '<img alt="preview" src="' + url + '"/>'
+            : '<span class="empty">正在生成该图预览…</span>';
+    }
+
+    function renderTabs() {
+        var tabs = $('tabs');
+        if (!asset || !asset.graphs || asset.graphs.length < 2) {
+            tabs.classList.add('hidden');
+            tabs.innerHTML = '';
+            return;
+        }
+        tabs.classList.remove('hidden');
+        tabs.innerHTML = '';
+        asset.graphs.forEach(function (g) {
+            var btn = document.createElement('button');
+            btn.className = 'tab' + (g.id === asset.activeGraph ? ' active' : '');
+            btn.textContent = g.title || g.id.slice(0, 8);
+            btn.title = g.title || g.id;
+            btn.addEventListener('click', function () { selectGraph(g.id); });
+            tabs.appendChild(btn);
+        });
+    }
+
+    function selectGraph(graphId) {
+        if (!asset || !graphId) return;
+        if (graphId === asset.activeGraph && asset.previews && asset.previews[graphId]) return;
+        asset.activeGraph = graphId;
+        renderTabs();
+        if (asset.previews && asset.previews[graphId]) {
+            renderPreview();
+            return;
+        }
+        var title = '';
+        (asset.graphs || []).forEach(function (g) { if (g.id === graphId) title = g.title; });
+        $('preview').innerHTML = '<span class="empty">正在生成“' + (title || graphId.slice(0, 8)) + '”预览…</span>';
+        api(API + '?action=prismassetgraphpreview&id=' + encodeURIComponent(asset.id) +
+            '&graph=' + encodeURIComponent(graphId))
+            .then(function (out) {
+                if (out.state !== 'SUCCESS') throw new Error(out.detail || out.state || '预览生成失败');
+                asset.previews = out.previews || asset.previews;
+                asset.previewVersion = out.version || asset.previewVersion;
+                renderPreview();
+                log('已生成图预览：' + (title || graphId.slice(0, 8)));
+            })
+            .catch(function (err) {
+                $('preview').innerHTML = '<span class="empty">该图预览生成失败：' + err.message + '</span>';
+                log('图预览失败：' + err.message);
+            });
+    }
+
+    // 预览由服务端直接从 .prism 文件生成（QuickLook），不打开 Prism、不碰剪贴板
+    function refreshPreview() {
+        if (!asset) return;
+        $('preview').innerHTML = '<span class="empty">正在从文件生成预览…</span>';
+        return api(API + '?action=prismassetpreviewgen&id=' + encodeURIComponent(asset.id))
+            .then(function (out) {
+                if (out.state !== 'SUCCESS' || !applyPreview(out)) {
+                    throw new Error(out.detail || out.state || '预览生成失败');
+                }
+                render();
+                log('预览已更新 v' + out.version);
+            })
+            .catch(function (err) {
+                $('preview').innerHTML = '<span class="empty">预览生成失败：' + err.message + '</span>';
+                log('预览失败：' + err.message);
+            });
+    }
+
+    function setEditing(on) {
+        editing = !!on;
+        var btn = $('edit');
+        btn.title = editing ? '编辑中，保存后自动回传' : '本地编辑';
+        btn.setAttribute('aria-label', btn.title);
+        btn.classList.toggle('active', editing);
+        syncActions();
+    }
+
+    function syncActions() {
+        var has = !!asset;
+        $('edit').disabled = !has || editing || !localPath;
+        $('refresh').disabled = !has;
+        $('download').disabled = !has;
+        $('delete').disabled = !has;
+    }
+
+    function clearAsset() {
+        uploadSeq++;   // 让进行中的上传回调失效
+        stopWatch();
+        asset = null;
+        localFile = null;
+        localPath = '';
+        lastMtime = '';
+        watchArmedAt = 0;
+        setEditing(false);
+        $('drop').classList.remove('hidden');
+        render();
+        log('已清除附件内容');
+    }
+
+    function render() {
+        if (!asset) {
+            $('asset-name').textContent = '未选择文件';
+            $('asset-ver').hidden = true;
+            $('meta').textContent = '';
+            renderTabs();
+            $('preview').innerHTML = '<span class="empty">选择 .prism 文件后自动生成预览</span>';
+            syncActions();
+            return;
+        }
+        $('asset-name').textContent = asset.name;
+        $('asset-ver').hidden = false;
+        $('asset-ver').textContent = 'v' + (asset.version || 1);
+        $('meta').textContent = (asset.size ? Math.round(asset.size / 1024) + ' KB · ' : '') +
+            (asset.sha1 ? 'sha1 ' + asset.sha1.slice(0, 12) : '');
+        renderTabs();
+        renderPreview();
+        syncActions();
+    }
+
+    function startWatch() {
+        stopWatch();
+        polling = setInterval(function () {
+            bridge('/watch?path=' + encodeURIComponent(localPath))
+                .then(function (res) { return res.json(); })
+                .then(function (st) {
+                    if (!st || !st.path) return;
+                    if (st.mtime && st.mtime !== lastMtime) {
+                        lastMtime = st.mtime;
+                        if (Date.now() < watchArmedAt) {
+                            log('忽略 Prism 打开阶段的自动改写');
+                            return;
+                        }
+                        log('检测到 Prism 保存，回传附件…');
+                        return bridge('/cache/read', { body: { path: localPath } })
+                            .then(function (res) { return res.blob(); })
+                            .then(function (blob) {
+                                return uploadFileUpdate(asset.id, blob, asset.name).then(function (out) {
+                                    asset.version = out.version;
+                                    asset.size = out.size;
+                                    asset.sha1 = out.sha1;
+                                    applyPreview(out);
+                                    setEditing(false);
+                                    render();
+                                    log('附件已更新 v' + out.version + '，预览已从新文件刷新');
+                                });
+                            });
+                    }
+                })
+                .catch(function (err) { log('监听失败：' + err.message); });
+        }, 1200);
+    }
+
+    function stopWatch() {
+        if (polling) clearInterval(polling);
+        polling = 0;
+    }
+
+    $('edit').addEventListener('click', function () {
+        if (!localPath) return log('请先上传文件');
+        setEditing(true);
+        bridge('/open', { body: { path: localPath } })
+            .then(function (res) { return res.json(); })
+            .then(function (st) {
+                lastMtime = String((st && st.mtime) || '');
+                watchArmedAt = Date.now() + 10000;
+                log('已在 Prism 中打开：' + asset.name + '，保存后自动回传');
+                startWatch();
+            })
+            .catch(function (err) {
+                log('打开 Prism 失败：' + err.message);
+                setEditing(false);
+            });
+    });
+
+    $('refresh').addEventListener('click', function () { refreshPreview(); });
+
+    $('download').addEventListener('click', function () {
+        if (asset && asset.url) window.open(asset.url, '_blank');
+    });
+
+    $('delete').addEventListener('click', clearAsset);
+
+    function openPicker() { $('file').click(); }
+    $('drop').addEventListener('click', openPicker);
+    $('file').addEventListener('change', function (e) {
+        var file = e.target.files[0];
+        e.target.value = '';   // 允许再次选择同一个文件
+        if (file) handleFile(file);
+    });
+    ['dragenter', 'dragover'].forEach(function (n) {
+        $('drop').addEventListener(n, function (e) { e.preventDefault(); $('drop').classList.add('over'); });
+    });
+    ['dragleave', 'drop'].forEach(function (n) {
+        $('drop').addEventListener(n, function (e) { e.preventDefault(); $('drop').classList.remove('over'); });
+    });
+    $('drop').addEventListener('drop', function (e) {
+        if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+    });
+
+    function handleFile(file) {
+        if (!/\.(prism|pzfx|prz)$/i.test(file.name)) return log('请选择 .prism / .pzfx 文件');
+        var seq = ++uploadSeq;
+        localFile = file;
+        stopWatch();
+        asset = null;
+        localPath = '';
+        setEditing(false);
+        $('drop').classList.add('hidden');
+        $('asset-name').textContent = file.name;
+        $('asset-ver').hidden = true;
+        $('meta').textContent = '';
+        $('preview').innerHTML = '<span class="empty">正在上传并生成预览…</span>';
+        syncActions();
+        log('上传附件：' + file.name);
+        uploadAsset(file)
+            .then(function (res) {
+                if (seq !== uploadSeq) return;
+                asset = {
+                    id: res.id,
+                    name: file.name,
+                    url: res.url,
+                    version: 1,
+                    graphs: res.graphs || [],
+                    activeGraph: res.activeGraph || '',
+                    previews: res.previews || {},
+                    previewUrl: (res.previews && res.activeGraph ? res.previews[res.activeGraph] : res.previewUrl) || '',
+                    previewVersion: res.previewVersion || 0,
+                    size: res.size,
+                    sha1: res.sha1
+                };
+                render();
+                log('已上传 asset=' + res.id + '，已从文件生成预览 v' + (res.previewVersion || 0));
+                return cacheWrite(file).then(function (r) {
+                    if (seq !== uploadSeq) return;
+                    localPath = r.path;
+                    syncActions();
+                    log('本地缓存：' + localPath);
+                });
+            })
+            .catch(function (err) {
+                if (seq !== uploadSeq) return;
+                $('preview').innerHTML = '<span class="empty">上传失败：' + err.message + '</span>';
+                log('失败：' + err.message);
+            });
+    }
+
+    // 供自动化测试调用
+    window.__attach = {
+        handleFile: handleFile,
+        state: function () { return { asset: asset, localPath: localPath }; }
+    };
+
+    render();
+
+    // 初始化配置
+    api(API + '?action=config').then(function (c) {
+        cfg = c.prismBridge;
+        if (!cfg || !cfg.url) return log('服务端没有下发 prismBridge 配置');
+        log('Bridge: ' + cfg.url);
+    }).catch(function (err) { log('读取配置失败：' + err.message); });
+})();
+</script>
+</body>
+</html>
