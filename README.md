@@ -60,7 +60,6 @@ prism-bridge.mjs         本机 Prism 中继
 start.sh                 一键启动
 tools/prismthumb.swift   QuickLook 缩略图工具
 tools/prismgraph.py      Graph sheet 枚举与逐图渲染
-fixtures/ec50-shift.prism 示例工程
 storage/                 运行时资产与预览（git 忽略）
 ```
 
@@ -82,4 +81,3 @@ storage/                 运行时资产与预览（git 忽略）
 - 编辑的是 Bridge 缓存副本；服务端附件会更新，但不会写回用户磁盘上的原文件。
 - 首次生成某个 tab 约 2–5 秒，之后走缓存。
 - `storage/`、`.prism-bridge-token`、编译产物 `tools/prismthumb` 不进入版本库。
-- 
