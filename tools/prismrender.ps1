@@ -191,16 +191,54 @@ public static class PrismOleRenderer {
 
 # Prism's OLE server cannot initialize from a cold start when Prism is showing
 # its Welcome / license dialogs. Make sure one real document is loaded first;
-# OLE rendering then takes about 5-10 seconds instead of timing out.
+# OLE rendering then takes about 5-15 seconds instead of timing out.
+Add-Type @'
+using System;
+using System.Text;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+public class PrismWindowInfo {
+    public IntPtr Handle;
+    public uint Pid;
+    public string Title;
+}
+public static class PrismWindows {
+    public delegate bool EnumProc(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+    public static List<PrismWindowInfo> Find(uint[] pids) {
+        var wanted = new HashSet<uint>(pids);
+        var res = new List<PrismWindowInfo>();
+        EnumWindows((h, l) => {
+            uint pid;
+            GetWindowThreadProcessId(h, out pid);
+            if (!wanted.Contains(pid)) return true;
+            var sb = new StringBuilder(512);
+            GetWindowText(h, sb, 512);
+            string title = sb.ToString();
+            if (title.IndexOf(".prism:", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                title.IndexOf(".pzfx:", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                title.IndexOf(".prz:", StringComparison.OrdinalIgnoreCase) >= 0) {
+                res.Add(new PrismWindowInfo { Handle = h, Pid = pid, Title = title });
+            }
+            return true;
+        }, IntPtr.Zero);
+        return res;
+    }
+}
+'@
+
 function Test-PrismDocument {
-    $p = Get-Process prism -ErrorAction SilentlyContinue |
-        Where-Object { $_.MainWindowTitle -match '\.(prism|pzfx|prz):' }
-    return ($p | Select-Object -First 1)
+    $pids = @(Get-Process prism -ErrorAction SilentlyContinue | ForEach-Object { [uint32]$_.Id })
+    if ($pids.Count -eq 0) { return $null }
+    $w = [PrismWindows]::Find($pids)
+    return ($w | Select-Object -First 1)
 }
 
 function Initialize-Prism {
     $doc = Test-PrismDocument
-    if ($doc) { return }
+    if ($doc) { return $null }
     try {
         $com = New-Object -ComObject Prism.Command
         $com.Visible()
@@ -211,7 +249,7 @@ function Initialize-Prism {
             if ($doc) { break }
             Start-Sleep -Milliseconds 500
         }
-        if ($doc -and $doc.MainWindowHandle -ne 0) {
+        if ($doc -and $doc.Handle -ne 0) {
             Add-Type @'
 using System;
 using System.Runtime.InteropServices;
@@ -219,14 +257,18 @@ public static class PrismWin {
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 }
 '@
-            [PrismWin]::ShowWindow($doc.MainWindowHandle, 6) | Out-Null
+            # Keep the document loaded for OLE, but do not leave a Prism window
+            # popping up over the page. Local edit restores it on demand.
+            [PrismWin]::ShowWindow($doc.Handle, 0) | Out-Null
         }
+        return $com
     } catch {
         # OLE will report the real failure below.
+        return $null
     }
 }
 
-Initialize-Prism
+$warmCom = Initialize-Prism
 
 $hr = [PrismOleRenderer]::Render($PrismFile, $OutFile, $MaxPixels, $Dpi)
 if ($hr -ne 0) {

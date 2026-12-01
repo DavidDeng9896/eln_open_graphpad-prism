@@ -53,7 +53,9 @@ Windows 没有为 `.prism` 注册缩略图处理器，因此不走 Shell 缩略�
 
 这条路线能正确还原 Prism 图表，但每次渲染都要由 Prism 加载一次工程。首次（Prism 冷启动、需要先预热一个文档）约 **15–20 秒**；之后同一个 Prism 进程内单图约 **5–10 秒**。这是 Prism 自身的加载/渲染开销，不是页面在等网络。技术路线对比见 `docs/windows-render-route.md`。
 
-Windows 的“本地编辑”不再直接 `spawn prism.exe <file>`——Prism 11 的 Welcome / 许可证提醒会吞掉文件参数。改为 `tools/prismopen.ps1` 调 `Prism.Command` 自动化接口，文档一定能加载，且不会弹脚本对话框。
+预热用的 Prism 文档会在渲染后保持 **隐藏**，不弹窗、不抢焦点；点“本地编辑”时 `tools/prismopen.ps1` 会枚举 Prism 的隐藏窗口，把同一个缓存文档恢复到前台，不会重复启动 Prism。
+
+Windows 的“本地编辑”不再直接 `spawn prism.exe <file>`——Prism 11 的 Welcome / 许可证提醒会吞掉文件参数，`Start-Process` 也可能留下空白进程。改为 `tools/prismopen.ps1` 调 `Prism.Command` 自动化接口，文档一定能加载，且不会弹脚本对话框。
 
 ## 实现
 
