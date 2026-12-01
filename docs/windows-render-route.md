@@ -1,0 +1,54 @@
+# Windows 预览技术路线
+
+目标：上传 `.prism` 后直接从文件生成预览，不读剪贴板、不复制图表；多 Graph sheet 可切换。
+
+## 结论
+
+Windows 采用 **Prism OLE 嵌入对象 → `IDataObject` 取 `CF_ENHMETAFILE` → 24bpp DIB → PNG**。这是 Prism 在 Windows 上注册的正式 OLE 能力，不是截屏或剪贴板。
+
+## 调研过的路线
+
+### 1. Shell 缩略图 / PreviewHandler
+
+不可用。`.prism` 只注册了 `PersistentHandler`（GraphPad Prism Search Filter），没有 `ThumbnailProvider` 或 `PreviewHandler`。`IShellItemImageFactory` 拿不到图。
+
+### 2. Prism 脚本批量导出（`prism.exe @script.pzc` + `ExportPNG`）
+
+官方脚本支持 `Open` / `GoTo G` / `ExportPNG`，但在这台机器上：
+
+- 隐藏桌面启动会被 Prism 的 Welcome / 许可证提醒挡住，脚本子进程不产出文件；
+- `Prism.Command` 自动化可以 `Open` 文档，但 `ExportPNG` 在 `/Automation` 下没有写出 PNG，日志还出现 `To export, you must specify the name of the file!`；
+- 无法作为稳定的预览引擎。
+
+因此脚本导出只作为备选，不进入主链路。
+
+### 3. 自己解析 `.prism` 并重绘
+
+`.prism` 是 zip，能读到 `graphs/<gid>/sheet.json`、`data.bin`、`data/tables/*/data.csv`，但没有现成缩略图。要完整复现 Prism 的统计图样式、聚类树、配色、坐标轴、图层，成本远高于调用 Prism 自身渲染，且容易和真实 Prism 输出不一致。
+
+### 4. OLE 嵌入对象（采用）
+
+Prism 注册为 OLE LocalServer（CLSID `{10FF84F8-C7E4-43B3-8613-E9CB9C5C442B}`）：
+
+1. `OleCreateFromFile` 创建嵌入对象（需要 `IStorage` + `IOleClientSite`）；
+2. 对象暴露 `IDataObject`，`CF_ENHMETAFILE` 可取到图的 EMF；
+3. 读取 EMF 的 `rclFrame`，`PlayEnhMetaFile` 到 24bpp DIB；
+4. WPF `PngBitmapEncoder` 写 PNG。
+
+这条路线还原的是 Prism 自己的矢量渲染结果，颜色和字体正确，也不经过剪贴板。
+
+## 关键坑：OLE 冷启动
+
+Prism 的 OLE 服务器在 **Welcome / 许可证提醒** 未处理时无法完成初始化，`OleCreateFromFile` 一直返回 `E_PENDING`，页面就会看到“正在生成”直到超时。
+
+解决方式：渲染前先确保有一个真实的 Prism 文档在运行。
+
+- 若已有 Prism 文档：直接 OLE 渲染，通常 5–10 秒；
+- 若没有：用 `Prism.Command` 打开待渲染的临时 `.prism`，等文档窗口出现后最小化，再走 OLE；
+- 冷启动首次约 15–20 秒，之后同一 Prism 进程内 5–10 秒。
+
+## 本地编辑
+
+- Prism 已在运行：用文件关联打开缓存副本，避免第二次启动；
+- Prism 未运行：用 `Prism.Command` 打开，绕开 Welcome 吞文件参数的问题；
+- 页面监听缓存文件 mtime/size，Prism 保存后自动回传并刷新预览。

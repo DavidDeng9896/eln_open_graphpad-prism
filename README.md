@@ -51,7 +51,7 @@ Windows 没有为 `.prism` 注册缩略图处理器，因此不走 Shell 缩略�
 3. `PlayEnhMetaFile` 画到 24bpp DIB；
 4. WPF `PngBitmapEncoder` 输出 PNG。
 
-这条路线能正确还原 Prism 图表，但每次渲染都要由 Prism 加载一次工程，单图通常 **15–25 秒**；首次上传或冷启动会更慢（约 40–90 秒）。这是 Prism 自身的加载开销，不是页面在等网络。
+这条路线能正确还原 Prism 图表，但每次渲染都要由 Prism 加载一次工程。首次（Prism 冷启动、需要先预热一个文档）约 **15–20 秒**；之后同一个 Prism 进程内单图约 **5–10 秒**。这是 Prism 自身的加载/渲染开销，不是页面在等网络。技术路线对比见 `docs/windows-render-route.md`。
 
 Windows 的“本地编辑”不再直接 `spawn prism.exe <file>`——Prism 11 的 Welcome / 许可证提醒会吞掉文件参数。改为 `tools/prismopen.ps1` 调 `Prism.Command` 自动化接口，文档一定能加载，且不会弹脚本对话框。
 

@@ -189,6 +189,45 @@ public static class PrismOleRenderer {
 }
 '@
 
+# Prism's OLE server cannot initialize from a cold start when Prism is showing
+# its Welcome / license dialogs. Make sure one real document is loaded first;
+# OLE rendering then takes about 5-10 seconds instead of timing out.
+function Test-PrismDocument {
+    $p = Get-Process prism -ErrorAction SilentlyContinue |
+        Where-Object { $_.MainWindowTitle -match '\.(prism|pzfx|prz):' }
+    return ($p | Select-Object -First 1)
+}
+
+function Initialize-Prism {
+    $doc = Test-PrismDocument
+    if ($doc) { return }
+    try {
+        $com = New-Object -ComObject Prism.Command
+        $com.Visible()
+        $com.Open($PrismFile)
+        $deadline = (Get-Date).AddSeconds(60)
+        while ((Get-Date) -lt $deadline) {
+            $doc = Test-PrismDocument
+            if ($doc) { break }
+            Start-Sleep -Milliseconds 500
+        }
+        if ($doc -and $doc.MainWindowHandle -ne 0) {
+            Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class PrismWin {
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+}
+'@
+            [PrismWin]::ShowWindow($doc.MainWindowHandle, 6) | Out-Null
+        }
+    } catch {
+        # OLE will report the real failure below.
+    }
+}
+
+Initialize-Prism
+
 $hr = [PrismOleRenderer]::Render($PrismFile, $OutFile, $MaxPixels, $Dpi)
 if ($hr -ne 0) {
     Write-Error ("Prism OLE render failed: 0x{0:X8}" -f $hr)
