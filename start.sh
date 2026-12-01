@@ -18,7 +18,7 @@ fi
 
 mkdir -p storage/assets storage/images storage/renders
 
-export PRISM_BRIDGE_URL="${PRISM_BRIDGE_URL:-http://127.0.0.1:${PRISM_BRIDGE_PORT:-52100}}"
+export PRISM_BRIDGE_URL="${PRISM_BRIDGE_URL:-http://127.0.0.1:${PRISM_BRIDGE_PORT:-52300}}"
 
 node prism-bridge.mjs &
 BRIDGE_PID=$!

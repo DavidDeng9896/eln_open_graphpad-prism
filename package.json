@@ -2,9 +2,11 @@
   "name": "eln-open-graphpad-prism",
   "version": "1.0.0",
   "private": true,
-  "description": "GraphPad Prism 独立附件上传与 QuickLook 预览",
+  "description": "GraphPad Prism 独立附件上传与本地预览",
   "type": "commonjs",
   "scripts": {
-    "start": "bash start.sh"
+    "start": "bash start.sh",
+    "start:mac": "bash start.sh",
+    "start:win": "powershell -ExecutionPolicy Bypass -File start.ps1"
   }
 }

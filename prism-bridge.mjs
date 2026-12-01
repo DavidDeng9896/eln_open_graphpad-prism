@@ -11,7 +11,7 @@
  * 不读剪贴板、不复制图表、不截图。
  *
  * 环境变量：
- *   PRISM_BRIDGE_PORT    默认 52100
+ *   PRISM_BRIDGE_PORT    默认 52300
  *   PRISM_BRIDGE_ROOT    允许访问的根目录，默认 $HOME
  *   PRISM_APP            Prism 应用名，默认自动识别
  *   PRISM_BRIDGE_TOKEN   访问 token；不设置则读 .prism-bridge-token
@@ -27,15 +27,28 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PORT = Number(process.env.PRISM_BRIDGE_PORT || 52100);
+const PORT = Number(process.env.PRISM_BRIDGE_PORT || 52300);
 const ROOT = path.resolve(process.env.PRISM_BRIDGE_ROOT || os.homedir());
-const CACHE_DIR = path.join(os.homedir(), 'Library', 'Application Support', 'PrismBridge', 'cache');
-const APP = process.env.PRISM_APP || detectPrismApp() || 'GraphPad Prism';
+const IS_WIN = process.platform === 'win32';
+const CACHE_DIR = IS_WIN
+    ? path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'PrismBridge', 'cache')
+    : path.join(os.homedir(), 'Library', 'Application Support', 'PrismBridge', 'cache');
+const APP = process.env.PRISM_APP || detectPrismApp() || (IS_WIN ? 'prism.exe' : 'GraphPad Prism');
 const TOKEN = process.env.PRISM_BRIDGE_TOKEN || ensureToken();
 const ALLOW_EXT = new Set(['.prism', '.pzfx', '.prz']);
 const sessions = new Map();
 
 function detectPrismApp() {
+    if (IS_WIN) {
+        const candidates = [
+            path.join(process.env.ProgramFiles || 'C:\\Program Files', 'GraphPad', 'Prism', 'prism.exe'),
+            path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'GraphPad', 'Prism', 'prism.exe')
+        ];
+        for (const p of candidates) {
+            if (fs.existsSync(p)) return p;
+        }
+        return '';
+    }
     const dirs = ['/Applications', path.join(os.homedir(), 'Applications')];
     for (const dir of dirs) {
         try {
@@ -161,6 +174,22 @@ function runOpen(args) {
 }
 
 async function openWithPrism(file) {
+    if (IS_WIN) {
+        // 直接 spawn prism.exe <file> 会被 Prism 11 的 Welcome / 许可证提醒挡住，
+        // 文件参数经常丢失。改走 Prism.Command 自动化，保证文档真正加载。
+        await new Promise((resolve, reject) => {
+            const script = path.join(__dirname, 'tools', 'prismopen.ps1');
+            const child = spawn(
+                'powershell.exe',
+                ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, '-PrismFile', file],
+                { detached: true, stdio: 'ignore', windowsHide: true }
+            );
+            child.on('error', reject);
+            child.unref();
+            resolve();
+        });
+        return;
+    }
     try {
         await runOpen(['-a', APP, file]);
     } catch {

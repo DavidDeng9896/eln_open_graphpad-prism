@@ -244,7 +244,7 @@
             });
     }
 
-    // 预览由服务端直接从 .prism 文件生成（QuickLook），不打开 Prism、不碰剪贴板
+    // 预览由服务端直接从 .prism 文件生成（macOS QuickLook / Windows OLE 嵌入对象），不碰剪贴板
     function refreshPreview() {
         if (!asset) return;
         $('preview').innerHTML = '<span class="empty">正在从文件生成预览…</span>';

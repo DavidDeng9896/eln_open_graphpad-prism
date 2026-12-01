@@ -14,7 +14,7 @@
  *
  * 环境变量：
  *   PRISM_PORT        默认 8899
- *   PRISM_BRIDGE_URL  默认 http://127.0.0.1:52100
+ *   PRISM_BRIDGE_URL  默认 http://127.0.0.1:52300
  *   PRISM_APP         Prism 应用名，默认 GraphPad Prism
  */
 
@@ -31,9 +31,11 @@ const IMAGE_DIR = path.join(STORAGE_DIR, 'images');
 const ASSET_DIR = path.join(STORAGE_DIR, 'assets');
 const RENDER_DIR = path.join(STORAGE_DIR, 'renders');
 const PRISMGRAPH = path.join(PROJECT_ROOT, 'tools', 'prismgraph.py');
+const PYTHON = process.platform === 'win32' ? 'python' : 'python3';
+const IS_WINDOWS = process.platform === 'win32';
 
 const PORT = Number(process.env.PRISM_PORT || process.env.PRISM_DEMO_PORT || 8899);
-const BRIDGE_URL = process.env.PRISM_BRIDGE_URL || 'http://127.0.0.1:52100';
+const BRIDGE_URL = process.env.PRISM_BRIDGE_URL || 'http://127.0.0.1:52300';
 const BRIDGE_APP = process.env.PRISM_APP || 'GraphPad Prism';
 
 for (const dir of [IMAGE_DIR, ASSET_DIR, RENDER_DIR]) {
@@ -174,7 +176,7 @@ function assetSource(meta) {
 
 function listGraphSheets(source) {
     if (!fs.existsSync(source) || !fs.existsSync(PRISMGRAPH)) return null;
-    const result = spawnSync('python3', [PRISMGRAPH, 'list', source], { timeout: 20000, encoding: 'utf8' });
+    const result = spawnSync(PYTHON, [PRISMGRAPH, 'list', source], { timeout: 20000, encoding: 'utf8' });
     if (result.status !== 0) return null;
     try {
         const info = JSON.parse(result.stdout);
@@ -191,8 +193,8 @@ function renderGraphSheet(id, meta, graphId) {
     const safeId = String(id).replace(/[^\w.-]/g, '_');
     const fileName = safeId + '-' + String(graphId).slice(0, 8) + '-' + Date.now() + '.png';
     const outFile = path.join(IMAGE_DIR, fileName);
-    const result = spawnSync('python3', [PRISMGRAPH, 'render', source, graphId, outFile], {
-        timeout: 30000,
+    const result = spawnSync(PYTHON, [PRISMGRAPH, 'render', source, graphId, outFile], {
+        timeout: 90000,
         encoding: 'utf8'
     });
     if (result.status !== 0 || !fs.existsSync(outFile)) return null;
@@ -257,7 +259,7 @@ function generateAssetPreview(id, meta, options = {}) {
         activeGraph: active,
         graphs: info.graphs,
         previews,
-        source: 'quicklook-graphs',
+        source: IS_WINDOWS ? 'ole-emf-graphs' : 'quicklook-graphs',
         sourceSha1: meta.sha1,
         createdAt: new Date().toISOString()
     }, null, 2));
@@ -307,7 +309,7 @@ async function handleApi(req, res) {
         const meta = readAssetMeta(id);
         if (!meta) return sendJson(res, 404, { state: '资产不存在' });
         const preview = generateAssetPreview(id, meta, { reset: true });
-        if (!preview) return sendJson(res, 500, { state: '预览生成失败', detail: 'QuickLook 未能生成缩略图' });
+        if (!preview) return sendJson(res, 500, { state: '预览生成失败', detail: '预览引擎未能生成缩略图' });
         return sendJson(res, 200, {
             state: 'SUCCESS',
             id,
@@ -340,7 +342,7 @@ async function handleApi(req, res) {
         }
 
         const preview = generateAssetPreview(id, meta, { graphId: graph });
-        if (!preview) return sendJson(res, 500, { state: '预览生成失败', detail: 'QuickLook 未能生成该图预览' });
+        if (!preview) return sendJson(res, 500, { state: '预览生成失败', detail: '预览引擎未能生成该图预览' });
         return sendJson(res, 200, {
             state: 'SUCCESS',
             id,
@@ -459,6 +461,7 @@ const MIME = {
 };
 
 function serveStatic(req, res, pathname) {
+    if (pathname === '/examples/prism-bridge/attachment.html') pathname = '/attachment.html';
     let rel = decodeURIComponent(pathname);
     if (rel === '/' || rel === '') rel = '/attachment.html';
     if (rel.endsWith('/')) rel += 'attachment.html';

@@ -17,6 +17,7 @@ import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 THUMB = os.path.join(HERE, "prismthumb")
+RENDER_PS1 = os.path.join(HERE, "prismrender.ps1")
 
 
 def read_document(zf):
@@ -57,10 +58,19 @@ def render_graph(source, graph_id, output):
                 for name in names:
                     payload = data if name == "document.json" else zf.read(name)
                     out.writestr(name, payload)
-            result = subprocess.run(
-                [THUMB, tmp, output],
-                capture_output=True, text=True, timeout=30
-            )
+            if sys.platform == "win32":
+                result = subprocess.run(
+                    [
+                        "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                        "-File", RENDER_PS1, "-PrismFile", tmp, "-OutFile", output,
+                    ],
+                    capture_output=True, text=True, timeout=90
+                )
+            else:
+                result = subprocess.run(
+                    [THUMB, tmp, output],
+                    capture_output=True, text=True, timeout=30
+                )
             if result.returncode != 0:
                 sys.stderr.write(result.stderr or "thumbnail failed\n")
                 raise SystemExit(result.returncode)

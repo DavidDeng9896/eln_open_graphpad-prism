@@ -1,55 +1,67 @@
 # eln_open_graphpad-prism
 
-把 GraphPad Prism 工程文件作为独立附件处理：上传 `.prism` 后，直接从文件生成预览图；多图工程显示多个 sheet tab；点“本地编辑”用 Prism 打开，保存后自动更新附件并刷新预览。
+把 GraphPad Prism 工程文件作为独立附件处理：上传 `.prism` 后，直接从文件生成预览图；多图工程显示多个 Graph sheet tab；点“本地编辑”用本机 Prism 打开缓存副本，保存后自动更新附件并刷新预览。
 
 附件独立存在，不依赖富文本编辑器或任何插件；不复制图表、不读剪贴板、不截屏。
 
-## 环境
+## 平台与依赖
 
-- macOS
-- GraphPad Prism 11（自带 QuickLook 预览扩展 `PrismQuickLookPreview.appex`）
-- Node.js 18+
-- Python 3
-- Swift（`swiftc`，首次启动时编译缩略图工具）
+| | macOS | Windows |
+| --- | --- | --- |
+| 预览引擎 | Prism 自带 QuickLook 扩展 | Prism OLE 嵌入对象 → EMF → PNG |
+| 本地编辑 | `open -a "GraphPad Prism"` | `Prism.Command` 自动化打开缓存副本 |
+| 运行依赖 | Node.js 18+、Python 3、Swift | Node.js 18+、Python 3、PowerShell 5.1+ |
+| Prism | GraphPad Prism 11 | GraphPad Prism 11（默认安装路径） |
 
 ## 启动
+
+macOS：
 
 ```bash
 bash start.sh
 ```
 
-打开 <http://127.0.0.1:8899/>。
+Windows：
 
-首次启动会：
-
-1. 生成 `.prism-bridge-token`；
-2. 编译 `tools/prismthumb`；
-3. 启动 Bridge（默认 `52100`）与附件服务（默认 `8899`）。
-
-端口可改：
-
-```bash
-PRISM_PORT=8899 PRISM_BRIDGE_PORT=52100 bash start.sh
+```powershell
+powershell -ExecutionPolicy Bypass -File .\start.ps1
 ```
+
+打开 <http://127.0.0.1:8899/>。默认端口：附件服务 `8899`，Bridge `52300`；可用 `PRISM_PORT` / `PRISM_BRIDGE_PORT` 覆盖。
+
+首次启动会生成 `.prism-bridge-token`。macOS 首次还会编译 `tools/prismthumb`。
 
 ## 使用流程
 
-1. 拖入或点击选择 `.prism` / `.pzfx` 文件。
-2. 服务端立即用 QuickLook 从文件生成当前图预览。
-3. 多图工程的 Graph sheet 会显示为 tab；点未缓存的 tab 按需生成，之后直接走缓存。
-4. 点铅笔图标，用本机 Prism 打开缓存副本。
-5. 在 Prism 中保存后，页面检测到文件变化，自动回传新文件、版本 +1 并刷新预览。
+1. 拖入或选择 `.prism` / `.pzfx` 文件。
+2. 服务端直接从文件生成当前图预览。
+3. 多图工程的 Graph sheet 显示为 tab；未缓存 tab 按需生成，之后走缓存。
+4. 点铅笔图标，用本机 Prism 打开 Bridge 缓存副本。
+5. 在 Prism 中保存后，页面检测到缓存文件变化，自动回传新文件、版本 +1 并刷新预览。
 6. 右上角四个图标：本地编辑、刷新预览、下载附件、清除附件。
 
-> 打开 Prism 后有 10 秒宽限期，期间 Prism 自身的自动改写不会触发回传；宽限期后的真实保存才会更新附件。
+> 打开 Prism 后有 10 秒宽限期，期间 Prism 自身的自动改写不会触发回传；宽限期后的保存才会更新附件。
+
+## Windows 预览说明
+
+Windows 没有为 `.prism` 注册缩略图处理器，因此不走 Shell 缩略图。现在的路线是：
+
+1. `OleCreateFromFile` 创建 Prism 的 OLE 嵌入对象；
+2. 从 `IDataObject` 取 `CF_ENHMETAFILE`；
+3. `PlayEnhMetaFile` 画到 24bpp DIB；
+4. WPF `PngBitmapEncoder` 输出 PNG。
+
+这条路线能正确还原 Prism 图表，但每次渲染都要由 Prism 加载一次工程，单图通常 **15–25 秒**；首次上传或冷启动会更慢（约 40–90 秒）。这是 Prism 自身的加载开销，不是页面在等网络。
+
+Windows 的“本地编辑”不再直接 `spawn prism.exe <file>`——Prism 11 的 Welcome / 许可证提醒会吞掉文件参数。改为 `tools/prismopen.ps1` 调 `Prism.Command` 自动化接口，文档一定能加载，且不会弹脚本对话框。
 
 ## 实现
 
-- `.prism` 是 zip，`document.json` 的 `sheets.graphs` 是 Graph sheet 列表，`uiSettings.currentSheets.graph` 决定当前图。
-- `tools/prismthumb.swift` 用 macOS `QuickLookThumbnailing` 调用 Prism 的 QuickLook 扩展，输出 PNG。
-- `tools/prismgraph.py` 枚举 Graph sheet；渲染指定图时复制临时工程、只改 `currentSheets.graph`，原文件不动。
+- `.prism` 是 zip：`document.json` 的 `sheets.graphs` 是 Graph sheet 列表，`uiSettings.currentSheets.graph` 决定当前图。
+- `tools/prismgraph.py` 枚举 Graph sheet；渲染指定图时复制临时工程、只改 `currentSheets.graph`，原文件不动；Windows 分支调用 `tools/prismrender.ps1`，macOS 分支调用 `tools/prismthumb`。
 - `server.mjs` 负责上传、资产版本、逐图预览与静态页面。
 - `prism-bridge.mjs` 只负责缓存文件、打开 Prism、监听保存，不读剪贴板。
+- `tools/prismopen.ps1`（Windows）用 `Prism.Command` 打开文档，并保持 COM 对象存活到文档窗口关闭。
 
 ## 目录
 
@@ -57,10 +69,13 @@ PRISM_PORT=8899 PRISM_BRIDGE_PORT=52100 bash start.sh
 attachment.html          页面
 server.mjs               附件与预览服务
 prism-bridge.mjs         本机 Prism 中继
-start.sh                 一键启动
-tools/prismthumb.swift   QuickLook 缩略图工具
+start.sh                 macOS 一键启动
+start.ps1                Windows 一键启动
+tools/prismthumb.swift   macOS QuickLook 缩略图工具
+tools/prismrender.ps1    Windows OLE/EMF 渲染器
+tools/prismopen.ps1      Windows Prism 文档打开器
 tools/prismgraph.py      Graph sheet 枚举与逐图渲染
-storage/                 运行时资产与预览（git 忽略）
+storage/                 运行时资产、预览与日志（git 忽略）
 ```
 
 ## API
@@ -76,8 +91,7 @@ storage/                 运行时资产与预览（git 忽略）
 
 ## 边界
 
-- QuickLook 方案仅支持 macOS。
 - tab 只覆盖 Graph sheet，Data Table / Layout 不做 tab。
 - 编辑的是 Bridge 缓存副本；服务端附件会更新，但不会写回用户磁盘上的原文件。
-- 首次生成某个 tab 约 2–5 秒，之后走缓存。
-- `storage/`、`.prism-bridge-token`、编译产物 `tools/prismthumb` 不进入版本库。
+- Windows 每个未缓存 Graph sheet 首次生成约 15–25 秒，之后走缓存；页面会显示“正在生成”。
+- `storage/`、`.prism-bridge-token`、编译产物不进入版本库。
