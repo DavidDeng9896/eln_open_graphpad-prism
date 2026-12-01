@@ -6,6 +6,8 @@
 
 Windows 采用 **Prism OLE 嵌入对象 → `IDataObject` 取 `CF_ENHMETAFILE` → 24bpp DIB → PNG**。这是 Prism 在 Windows 上注册的正式 OLE 能力，不是截屏或剪贴板。
 
+上传时一次性把全部 Graph sheet 渲染成 PNG 并保存在资产目录；之后页面切 tab、刷新预览只读 PNG，不再启动 Prism。只有“本地编辑”才打开 Prism。
+
 ## 调研过的路线
 
 ### 1. Shell 缩略图 / PreviewHandler

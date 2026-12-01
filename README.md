@@ -34,11 +34,11 @@ powershell -ExecutionPolicy Bypass -File .\start.ps1
 ## 使用流程
 
 1. 拖入或选择 `.prism` / `.pzfx` 文件。
-2. 服务端直接从文件生成当前图预览。
-3. 多图工程的 Graph sheet 显示为 tab；未缓存 tab 按需生成，之后走缓存。
-4. 点铅笔图标，用本机 Prism 打开 Bridge 缓存副本。
-5. 在 Prism 中保存后，页面检测到缓存文件变化，自动回传新文件、版本 +1 并刷新预览。
-6. 右上角四个图标：本地编辑、刷新预览、下载附件、清除附件。
+2. 上传请求内一次性渲染**全部 Graph sheet**，每个图保存为独立 PNG，并记录在资产预览元数据里。
+3. 页面切 tab 只读取已保存的 PNG，不再调用 Prism；某张图缺失时提示重新上传，不现场启动 Prism。
+4. 点铅笔图标，才用本机 Prism 打开 Bridge 缓存副本。
+5. 在 Prism 中保存后，页面检测到缓存文件变化，自动回传新文件、版本 +1，并重新生成全部 Graph PNG、刷新预览。
+6. 右上角四个图标：本地编辑、刷新预览（只重新读取 PNG）、下载附件、清除附件。
 
 > 打开 Prism 后有 10 秒宽限期，期间 Prism 自身的自动改写不会触发回传；宽限期后的保存才会更新附件。
 
@@ -51,7 +51,7 @@ Windows 没有为 `.prism` 注册缩略图处理器，因此不走 Shell 缩略�
 3. `PlayEnhMetaFile` 画到 24bpp DIB；
 4. WPF `PngBitmapEncoder` 输出 PNG。
 
-这条路线能正确还原 Prism 图表，但每次渲染都要由 Prism 加载一次工程。首次（Prism 冷启动、需要先预热一个文档）约 **15–20 秒**；之后同一个 Prism 进程内单图约 **5–10 秒**。这是 Prism 自身的加载/渲染开销，不是页面在等网络。技术路线对比见 `docs/windows-render-route.md`。
+这条路线能正确还原 Prism 图表，但每个 Graph 都要由 Prism 渲染一次。上传时一次性批量生成全部 PNG：首次（Prism 冷启动、需要先预热一个文档）约 **15–20 秒**，之后同一个 Prism 进程内单图约 **5–10 秒**；所以两图工程上传通常约 20–30 秒。这是上传时的开销，切 tab 和刷新预览不再触发 Prism。技术路线对比见 `docs/windows-render-route.md`。
 
 预热用的 Prism 文档会在渲染后保持 **隐藏**，不弹窗、不抢焦点；点“本地编辑”时 `tools/prismopen.ps1` 会枚举 Prism 的隐藏窗口，把同一个缓存文档恢复到前台，不会重复启动 Prism。
 
@@ -87,8 +87,8 @@ storage/                 运行时资产、预览与日志（git 忽略）
 | GET | `/api/prism?action=config` | 下发 Bridge 地址与 token |
 | POST | `/api/prism?action=prismasset` | 上传工程，返回资产与预览 |
 | GET | `/api/prism?action=prismassetinfo&id=...` | 读取资产 |
-| GET | `/api/prism?action=prismassetpreviewgen&id=...` | 重新生成当前图预览 |
-| GET | `/api/prism?action=prismassetgraphpreview&id=...&graph=...` | 生成指定 Graph sheet 预览 |
+| GET | `/api/prism?action=prismassetpreviewgen&id=...` | 重新生成全部 Graph PNG（维护用） |
+| GET | `/api/prism?action=prismassetgraphpreview&id=...&graph=...` | 补生成单张图（维护用） |
 | POST | `/api/prism?action=prismassetupdate` | 保存后回传新文件 |
 
 ## 边界

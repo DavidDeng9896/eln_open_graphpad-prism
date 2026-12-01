@@ -2,14 +2,15 @@
 /**
  * GraphPad Prism 附件预览服务（零依赖）
  *
- * 独立附件模式：只接收 .prism/.pzfx 文件，直接从文件生成预览；
- * 不依赖编辑器，不打开 Prism 取图，不读剪贴板。
+ * 独立附件模式：上传 .prism/.pzfx 时一次性生成全部 Graph 的 PNG；
+ * 之后预览只读 PNG，只有“本地编辑”才打开 Prism。
+ * 不依赖编辑器，不复制图表，不读剪贴板。
  *
  *   GET  /api/prism?action=config                 下发 Bridge 地址与 token
  *   POST /api/prism?action=prismasset             上传工程，返回资产 id 与预览
  *   GET  /api/prism?action=prismassetinfo&id=...  读取资产状态
- *   GET  /api/prism?action=prismassetpreviewgen&id=...  重新生成当前图预览
- *   GET  /api/prism?action=prismassetgraphpreview&id=...&graph=...  生成指定图预览
+ *   GET  /api/prism?action=prismassetpreviewgen&id=...  重新生成全部图预览
+ *   GET  /api/prism?action=prismassetgraphpreview&id=...&graph=...  补生成指定图（维护用）
  *   POST /api/prism?action=prismassetupdate       本地保存后回传新文件
  *
  * 环境变量：
@@ -234,14 +235,28 @@ function generateAssetPreview(id, meta, options = {}) {
     if (!requested) requested = info.current;
     if (!info.graphs.some((g) => g.id === requested)) requested = info.graphs[0].id;
 
-    let active = requested;
-    if (!previews[active]) {
-        const rendered = renderGraphSheet(id, meta, active);
-        if (rendered) previews[active] = rendered;
+    // Upload / update / manual refresh renders every Graph sheet once and stores
+    // the PNGs on disk. Normal tab switching then only reads those PNGs.
+    const wanted = options.all
+        ? [requested].concat(info.graphs.map((g) => g.id).filter((gid) => gid !== requested))
+        : [requested];
+
+    for (const gid of wanted) {
+        if (!options.reset && previews[gid]) continue;
+        const rendered = renderGraphSheet(id, meta, gid);
+        if (rendered) previews[gid] = rendered;
     }
-    if (!previews[active]) {
+
+    let active = previews[requested] ? requested : '';
+    if (!active) {
+        active = Object.keys(previews)[0] || '';
+    }
+    if (!active) {
+        // A partial failure on the requested graph should not hide other graphs
+        // that may still be renderable.
         for (let i = 0; i < info.graphs.length; i += 1) {
             const gid = info.graphs[i].id;
+            if (previews[gid]) { active = gid; break; }
             const rendered = renderGraphSheet(id, meta, gid);
             if (rendered) {
                 previews[gid] = rendered;
@@ -250,7 +265,7 @@ function generateAssetPreview(id, meta, options = {}) {
             }
         }
     }
-    if (!previews[active]) return null;
+    if (!active) return null;
 
     const version = prev ? (prev.version || 0) + 1 : 1;
     fs.writeFileSync(previewMetaFile(id), JSON.stringify({
@@ -308,7 +323,7 @@ async function handleApi(req, res) {
         const id = url.searchParams.get('id') || '';
         const meta = readAssetMeta(id);
         if (!meta) return sendJson(res, 404, { state: '资产不存在' });
-        const preview = generateAssetPreview(id, meta, { reset: true });
+        const preview = generateAssetPreview(id, meta, { reset: true, all: true });
         if (!preview) return sendJson(res, 500, { state: '预览生成失败', detail: '预览引擎未能生成缩略图' });
         return sendJson(res, 200, {
             state: 'SUCCESS',
@@ -389,7 +404,7 @@ async function handleApi(req, res) {
             createdAt: new Date().toISOString()
         };
         fs.writeFileSync(assetMetaFile(id), JSON.stringify(meta, null, 2));
-        const preview = generateAssetPreview(id, meta);
+        const preview = generateAssetPreview(id, meta, { reset: true, all: true });
         return sendJson(res, 200, {
             state: 'SUCCESS',
             id,
@@ -421,7 +436,7 @@ async function handleApi(req, res) {
             updatedAt: new Date().toISOString()
         };
         fs.writeFileSync(assetMetaFile(id), JSON.stringify(next, null, 2));
-        const preview = generateAssetPreview(id, next, { reset: true });
+        const preview = generateAssetPreview(id, next, { reset: true, all: true });
         return sendJson(res, 200, {
             state: 'SUCCESS',
             id,

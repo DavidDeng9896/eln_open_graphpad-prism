@@ -43,7 +43,7 @@
 <body>
 <div class="wrap">
     <h1>Prism 附件</h1>
-    <div class="sub">上传 Prism 工程 → 自动生成预览 → 点铅笔图标用 Prism 打开 → 保存后自动替换附件并刷新预览。</div>
+    <div class="sub">上传 Prism 工程 → 一次性生成全部 Graph 的 PNG → 切 tab 只读 PNG → 点铅笔图标才打开 Prism 编辑 → 保存后自动替换附件并刷新。</div>
 
     <div class="card">
         <div class="head">
@@ -228,38 +228,18 @@
         }
         var title = '';
         (asset.graphs || []).forEach(function (g) { if (g.id === graphId) title = g.title; });
-        $('preview').innerHTML = '<span class="empty">正在生成“' + (title || graphId.slice(0, 8)) + '”预览…</span>';
-        api(API + '?action=prismassetgraphpreview&id=' + encodeURIComponent(asset.id) +
-            '&graph=' + encodeURIComponent(graphId))
-            .then(function (out) {
-                if (out.state !== 'SUCCESS') throw new Error(out.detail || out.state || '预览生成失败');
-                asset.previews = out.previews || asset.previews;
-                asset.previewVersion = out.version || asset.previewVersion;
-                renderPreview();
-                log('已生成图预览：' + (title || graphId.slice(0, 8)));
-            })
-            .catch(function (err) {
-                $('preview').innerHTML = '<span class="empty">该图预览生成失败：' + err.message + '</span>';
-                log('图预览失败：' + err.message);
-            });
+        $('preview').innerHTML = '<span class="empty">“' + (title || graphId.slice(0, 8)) + '”的 PNG 未生成，请重新上传文件</span>';
+        log('缺少图预览：' + (title || graphId.slice(0, 8)));
     }
 
-    // 预览由服务端直接从 .prism 文件生成（macOS QuickLook / Windows OLE 嵌入对象），不碰剪贴板
+    // 预览 PNG 在上传时已经全部生成；刷新只重新读取已保存的 PNG，不启动 Prism。
     function refreshPreview() {
         if (!asset) return;
-        $('preview').innerHTML = '<span class="empty">正在从文件生成预览…</span>';
-        return api(API + '?action=prismassetpreviewgen&id=' + encodeURIComponent(asset.id))
-            .then(function (out) {
-                if (out.state !== 'SUCCESS' || !applyPreview(out)) {
-                    throw new Error(out.detail || out.state || '预览生成失败');
-                }
-                render();
-                log('预览已更新 v' + out.version);
-            })
-            .catch(function (err) {
-                $('preview').innerHTML = '<span class="empty">预览生成失败：' + err.message + '</span>';
-                log('预览失败：' + err.message);
-            });
+        var url = (asset.previews && asset.previews[asset.activeGraph]) || asset.previewUrl;
+        if (!url) return log('当前图没有已保存的 PNG');
+        var bust = url + (url.indexOf('?') >= 0 ? '&' : '?') + 't=' + Date.now();
+        $('preview').innerHTML = '<img alt="preview" src="' + bust + '"/>';
+        log('已刷新预览 PNG');
     }
 
     function setEditing(on) {
@@ -405,7 +385,7 @@
         $('asset-name').textContent = file.name;
         $('asset-ver').hidden = true;
         $('meta').textContent = '';
-        $('preview').innerHTML = '<span class="empty">正在上传并生成预览…</span>';
+        $('preview').innerHTML = '<span class="empty">正在上传并生成全部 Graph PNG…</span>';
         syncActions();
         log('上传附件：' + file.name);
         uploadAsset(file)
@@ -425,12 +405,17 @@
                     sha1: res.sha1
                 };
                 render();
-                log('已上传 asset=' + res.id + '，已从文件生成预览 v' + (res.previewVersion || 0));
+                var pcount = Object.keys(res.previews || {}).length;
+                log('已上传 asset=' + res.id + '，已保存 ' + pcount + ' 张图 PNG（v' + (res.previewVersion || 0) + '）');
                 return cacheWrite(file).then(function (r) {
                     if (seq !== uploadSeq) return;
                     localPath = r.path;
                     syncActions();
                     log('本地缓存：' + localPath);
+                }).catch(function (err) {
+                    if (seq !== uploadSeq) return;
+                    syncActions();
+                    log('预览已保存；本地缓存写入失败：' + err.message);
                 });
             })
             .catch(function (err) {
