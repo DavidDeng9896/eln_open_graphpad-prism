@@ -64,7 +64,7 @@ Windows 没有为 `.prism` 注册缩略图处理器，因此不走 Shell 缩略�
 3. 之后复用 `.prism` 的 Graph 枚举和 OLE 渲染，一次性生成全部 PNG；
 4. 原 `.pzfx` 仍作为附件保存，“本地编辑”打开原 `.pzfx`，保存回传后 sha1 变化会触发重新转换和全部 PNG 刷新。
 
-这条路线要求 **Prism 10/11 完整版**。Prism Viewer 模式不能保存 `.prism`，Prism 7/8/9 不能写新格式；缺这些条件时上传会返回 `previewError`，不会伪造预览图。
+这条路线要求 **Prism 10/11 完整版**。Prism Viewer 模式不能保存 `.prism`，Prism 7/8/9 不能写新格式；缺这些条件时上传会返回 `previewError`，不会伪造预览图。若 Prism 不在默认安装路径，用环境变量 `PRISM_EXE` 指定 `prism.exe`。
 
 Windows 的“本地编辑”不再直接 `spawn prism.exe <file>`——Prism 11 的 Welcome / 许可证提醒会吞掉文件参数，`Start-Process` 也可能留下空白进程。改为 `tools/prismopen.ps1` 调 `Prism.Command` 自动化接口，文档一定能加载，且不会弹脚本对话框。
 

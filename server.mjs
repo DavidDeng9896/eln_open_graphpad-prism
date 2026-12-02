@@ -175,6 +175,14 @@ function assetSource(meta) {
     return full;
 }
 
+function cleanToolError(output) {
+    const lines = String(output || '').split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line && !line.startsWith('+') && !line.startsWith('At ')
+            && !/CategoryInfo|FullyQualifiedErrorId/.test(line));
+    return lines.slice(-1)[0] || '';
+}
+
 /**
  * .prism is a zip with document.json, so prismgraph.py can enumerate it.
  * .pzfx has no such zip: its graph section is proprietary compressed binary.
@@ -213,7 +221,7 @@ function previewSource(id, meta) {
     ], { timeout: 300000, encoding: 'utf8' });
 
     if (result.status !== 0 || !fs.existsSync(converted) || fs.statSync(converted).size === 0) {
-        const detail = String((result.stderr || result.stdout || '') + '').trim().split(/\r?\n/).slice(-3).join(' ');
+        const detail = cleanToolError(result.stderr || result.stdout);
         previewError = detail || 'Prism 未能把 .pzfx 另存为 .prism';
         try { fs.rmSync(converted, { force: true }); } catch { }
         return null;
@@ -252,8 +260,7 @@ function renderGraphSheet(id, meta, graphId, sourceOverride) {
         if (!previewError) {
             const output = String(result.stderr || result.stdout || '');
             const ole = output.match(/Prism OLE render failed:\s*0x[0-9A-Fa-f]+/);
-            const lines = output.trim().split(/\r?\n/).filter(Boolean);
-            previewError = ole ? ole[0] : (lines.slice(-1)[0] || 'Prism 未能渲染该 Graph');
+            previewError = ole ? ole[0] : (cleanToolError(output) || 'Prism 未能渲染该 Graph');
         }
         return null;
     }

@@ -27,7 +27,7 @@ function Find-PrismExe {
     foreach ($p in $candidates) {
         if ($p -and (Test-Path -LiteralPath $p)) { return (Resolve-Path -LiteralPath $p).Path }
     }
-    throw 'Prism 10/11 is required for .pzfx to .prism conversion. Viewer mode and Prism 7/8/9 cannot write .prism.'
+    throw 'Prism 10/11 full version required'
 }
 
 $exe = Find-PrismExe -Explicit $PrismExe
@@ -76,4 +76,5 @@ try {
 } finally {
     Remove-Item -LiteralPath $scriptPath -Force -ErrorAction SilentlyContinue
 }
+
 
