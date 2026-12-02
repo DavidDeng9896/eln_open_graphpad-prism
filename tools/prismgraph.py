@@ -64,7 +64,8 @@ def render_graph(source, graph_id, output):
                         "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
                         "-File", RENDER_PS1, "-PrismFile", tmp, "-OutFile", output,
                     ],
-                    capture_output=True, text=True, timeout=90
+                    capture_output=True, text=True, timeout=90,
+                    encoding="utf-8", errors="replace"
                 )
             else:
                 result = subprocess.run(

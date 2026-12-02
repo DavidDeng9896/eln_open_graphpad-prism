@@ -34,7 +34,7 @@ powershell -ExecutionPolicy Bypass -File .\start.ps1
 ## 使用流程
 
 1. 拖入或选择 `.prism` / `.pzfx` 文件。
-2. 上传请求内一次性渲染**全部 Graph sheet**，每个图保存为独立 PNG，并记录在资产预览元数据里。
+2. 上传请求内一次性渲染**全部 Graph sheet**，每个图保存为独立 PNG，并记录在资产预览元数据里。`.pzfx` 会先用本机 Prism 10/11 另存为临时 `.prism`，再走同一套 Graph 枚举与渲染；原 `.pzfx` 仍保留给“本地编辑”。
 3. 页面切 tab 只读取已保存的 PNG，不再调用 Prism；某张图缺失时提示重新上传，不现场启动 Prism。
 4. 点铅笔图标，才用本机 Prism 打开 Bridge 缓存副本。
 5. 在 Prism 中保存后，页面检测到缓存文件变化，自动回传新文件、版本 +1，并重新生成全部 Graph PNG、刷新预览。
@@ -55,6 +55,17 @@ Windows 没有为 `.prism` 注册缩略图处理器，因此不走 Shell 缩略�
 
 预热用的 Prism 文档会在渲染后保持 **隐藏**，不弹窗、不抢焦点；点“本地编辑”时 `tools/prismopen.ps1` 会枚举 Prism 的隐藏窗口，把同一个缓存文档恢复到前台，不会重复启动 Prism。
 
+### `.pzfx` 旧格式
+
+`.pzfx` 不是 zip：数据/Info 是明文 XML，但 results、graphs、layouts 是 GraphPad 私有压缩二进制（`PCFFGRA4`），开源库只能读数据表，不能枚举或渲染 Graph。因此 `.pzfx` 上传时走一次转换：
+
+1. `tools/pzfx2prism.ps1` 用本机 Prism 10/11 打开 `.pzfx`，另存为 `storage/renders/<asset>.pzfx.prism`；
+2. 转换结果按原文件 sha1 缓存，同一版本不重复转换；
+3. 之后复用 `.prism` 的 Graph 枚举和 OLE 渲染，一次性生成全部 PNG；
+4. 原 `.pzfx` 仍作为附件保存，“本地编辑”打开原 `.pzfx`，保存回传后 sha1 变化会触发重新转换和全部 PNG 刷新。
+
+这条路线要求 **Prism 10/11 完整版**。Prism Viewer 模式不能保存 `.prism`，Prism 7/8/9 不能写新格式；缺这些条件时上传会返回 `previewError`，不会伪造预览图。
+
 Windows 的“本地编辑”不再直接 `spawn prism.exe <file>`——Prism 11 的 Welcome / 许可证提醒会吞掉文件参数，`Start-Process` 也可能留下空白进程。改为 `tools/prismopen.ps1` 调 `Prism.Command` 自动化接口，文档一定能加载，且不会弹脚本对话框。
 
 ## 实现
@@ -74,7 +85,8 @@ prism-bridge.mjs         本机 Prism 中继
 start.sh                 macOS 一键启动
 start.ps1                Windows 一键启动
 tools/prismthumb.swift   macOS QuickLook 缩略图工具
-tools/prismrender.ps1    Windows OLE/EMF 渲染器
+tools/prismrender.ps1   Windows OLE/EMF 渲染器
+tools/pzfx2prism.ps1    Windows .pzfx → .prism 转换器
 tools/prismopen.ps1      Windows Prism 文档打开器
 tools/prismgraph.py      Graph sheet 枚举与逐图渲染
 storage/                 运行时资产、预览与日志（git 忽略）

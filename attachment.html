@@ -406,6 +406,10 @@
                 };
                 render();
                 var pcount = Object.keys(res.previews || {}).length;
+                if (!pcount && res.previewError) {
+                    $('preview').innerHTML = '<span class="empty">上传成功，但预览生成失败：' + res.previewError + '</span>';
+                    log('上传成功但预览失败：' + res.previewError);
+                }
                 log('已上传 asset=' + res.id + '，已保存 ' + pcount + ' 张图 PNG（v' + (res.previewVersion || 0) + '）');
                 return cacheWrite(file).then(function (r) {
                     if (seq !== uploadSeq) return;

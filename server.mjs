@@ -32,8 +32,10 @@ const IMAGE_DIR = path.join(STORAGE_DIR, 'images');
 const ASSET_DIR = path.join(STORAGE_DIR, 'assets');
 const RENDER_DIR = path.join(STORAGE_DIR, 'renders');
 const PRISMGRAPH = path.join(PROJECT_ROOT, 'tools', 'prismgraph.py');
+const PZFX2PRISM = path.join(PROJECT_ROOT, 'tools', 'pzfx2prism.ps1');
 const PYTHON = process.platform === 'win32' ? 'python' : 'python3';
 const IS_WINDOWS = process.platform === 'win32';
+let previewError = '';
 
 const PORT = Number(process.env.PRISM_PORT || process.env.PRISM_DEMO_PORT || 8899);
 const BRIDGE_URL = process.env.PRISM_BRIDGE_URL || 'http://127.0.0.1:52300';
@@ -173,6 +175,54 @@ function assetSource(meta) {
     return full;
 }
 
+/**
+ * .prism is a zip with document.json, so prismgraph.py can enumerate it.
+ * .pzfx has no such zip: its graph section is proprietary compressed binary.
+ * Convert it once per file version with a real Prism 10/11 install, then feed
+ * the resulting .prism into the same renderer. The uploaded .pzfx remains the
+ * file used by "本地编辑"; only preview rendering uses the converted copy.
+ */
+function previewSource(id, meta) {
+    const source = assetSource(meta);
+    if (extOf(meta.name || source) !== '.pzfx') return source;
+
+    const safeId = String(id).replace(/[^\w.-]/g, '_');
+    const converted = path.join(RENDER_DIR, safeId + '.pzfx.prism');
+    const stamp = converted + '.sha1';
+    try {
+        if (fs.existsSync(converted) && fs.statSync(converted).size > 0 &&
+            fs.readFileSync(stamp, 'utf8').trim() === meta.sha1) {
+            return converted;
+        }
+    } catch { /* regenerate below */ }
+
+    previewError = '';
+    if (!IS_WINDOWS || !fs.existsSync(PZFX2PRISM)) {
+        previewError = '.pzfx 预览需要 Windows 上的 Prism 10/11 转换器';
+        return null;
+    }
+
+    try { fs.rmSync(converted, { force: true }); } catch { }
+    try { fs.rmSync(stamp, { force: true }); } catch { }
+
+    const result = spawnSync('powershell.exe', [
+        '-NoProfile', '-ExecutionPolicy', 'Bypass',
+        '-File', PZFX2PRISM,
+        '-InputFile', source,
+        '-OutputFile', converted
+    ], { timeout: 300000, encoding: 'utf8' });
+
+    if (result.status !== 0 || !fs.existsSync(converted) || fs.statSync(converted).size === 0) {
+        const detail = String((result.stderr || result.stdout || '') + '').trim().split(/\r?\n/).slice(-3).join(' ');
+        previewError = detail || 'Prism 未能把 .pzfx 另存为 .prism';
+        try { fs.rmSync(converted, { force: true }); } catch { }
+        return null;
+    }
+
+    fs.writeFileSync(stamp, String(meta.sha1 || '') + '\n', 'utf8');
+    return converted;
+}
+
 /* --------------------------- QuickLook ---------------------------- */
 
 function listGraphSheets(source) {
@@ -188,8 +238,8 @@ function listGraphSheets(source) {
     }
 }
 
-function renderGraphSheet(id, meta, graphId) {
-    const source = assetSource(meta);
+function renderGraphSheet(id, meta, graphId, sourceOverride) {
+    const source = sourceOverride || assetSource(meta);
     if (!fs.existsSync(source) || !fs.existsSync(PRISMGRAPH)) return null;
     const safeId = String(id).replace(/[^\w.-]/g, '_');
     const fileName = safeId + '-' + String(graphId).slice(0, 8) + '-' + Date.now() + '.png';
@@ -198,7 +248,15 @@ function renderGraphSheet(id, meta, graphId) {
         timeout: 90000,
         encoding: 'utf8'
     });
-    if (result.status !== 0 || !fs.existsSync(outFile)) return null;
+    if (result.status !== 0 || !fs.existsSync(outFile)) {
+        if (!previewError) {
+            const output = String(result.stderr || result.stdout || '');
+            const ole = output.match(/Prism OLE render failed:\s*0x[0-9A-Fa-f]+/);
+            const lines = output.trim().split(/\r?\n/).filter(Boolean);
+            previewError = ole ? ole[0] : (lines.slice(-1)[0] || 'Prism 未能渲染该 Graph');
+        }
+        return null;
+    }
     const sha1 = crypto.createHash('sha1').update(fs.readFileSync(outFile)).digest('hex');
     return { url: relUrl(IMAGE_DIR, fileName), sha1 };
 }
@@ -222,9 +280,14 @@ function previewPayload(id) {
 }
 
 function generateAssetPreview(id, meta, options = {}) {
-    const source = assetSource(meta);
+    previewError = '';
+    const source = previewSource(id, meta);
+    if (!source) return null;
     const info = listGraphSheets(source);
-    if (!info) return null;
+    if (!info) {
+        if (!previewError) previewError = '无法枚举 Prism Graph';
+        return null;
+    }
 
     const prev = readPreviewMeta(id);
     const sameSource = prev && prev.sourceSha1 === meta.sha1;
@@ -243,7 +306,7 @@ function generateAssetPreview(id, meta, options = {}) {
 
     for (const gid of wanted) {
         if (!options.reset && previews[gid]) continue;
-        const rendered = renderGraphSheet(id, meta, gid);
+        const rendered = renderGraphSheet(id, meta, gid, source);
         if (rendered) previews[gid] = rendered;
     }
 
@@ -257,7 +320,7 @@ function generateAssetPreview(id, meta, options = {}) {
         for (let i = 0; i < info.graphs.length; i += 1) {
             const gid = info.graphs[i].id;
             if (previews[gid]) { active = gid; break; }
-            const rendered = renderGraphSheet(id, meta, gid);
+            const rendered = renderGraphSheet(id, meta, gid, source);
             if (rendered) {
                 previews[gid] = rendered;
                 active = gid;
@@ -265,7 +328,10 @@ function generateAssetPreview(id, meta, options = {}) {
             }
         }
     }
-    if (!active) return null;
+    if (!active) {
+        if (!previewError) previewError = 'Prism 未产出任何 Graph PNG';
+        return null;
+    }
 
     const version = prev ? (prev.version || 0) + 1 : 1;
     fs.writeFileSync(previewMetaFile(id), JSON.stringify({
@@ -324,7 +390,7 @@ async function handleApi(req, res) {
         const meta = readAssetMeta(id);
         if (!meta) return sendJson(res, 404, { state: '资产不存在' });
         const preview = generateAssetPreview(id, meta, { reset: true, all: true });
-        if (!preview) return sendJson(res, 500, { state: '预览生成失败', detail: '预览引擎未能生成缩略图' });
+        if (!preview) return sendJson(res, 500, { state: '预览生成失败', detail: previewError || '预览引擎未能生成缩略图' });
         return sendJson(res, 200, {
             state: 'SUCCESS',
             id,
@@ -417,7 +483,8 @@ async function handleApi(req, res) {
             previewVersion: preview ? preview.version : 0,
             activeGraph: preview ? preview.activeGraph : '',
             graphs: preview ? preview.graphs : [],
-            previews: preview ? preview.previews : {}
+            previews: preview ? preview.previews : {},
+            previewError: preview ? '' : previewError
         });
     }
 
@@ -448,7 +515,8 @@ async function handleApi(req, res) {
             previewVersion: preview ? preview.version : 0,
             activeGraph: preview ? preview.activeGraph : '',
             graphs: preview ? preview.graphs : [],
-            previews: preview ? preview.previews : {}
+            previews: preview ? preview.previews : {},
+            previewError: preview ? '' : previewError
         });
     }
 

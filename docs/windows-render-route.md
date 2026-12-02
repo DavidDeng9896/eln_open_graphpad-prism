@@ -55,3 +55,17 @@ Prism 的 OLE 服务器在 **Welcome / 许可证提醒** 未处理时无法完�
 - 预览预热留下的隐藏 Prism 窗口会被枚举并恢复到前台，复用同一个缓存文档；
 - 没有该文档时用 `Prism.Command` 打开缓存副本，绕开 Welcome 吞文件参数和 `Start-Process` 留下空白进程的问题；
 - 页面监听缓存文件 mtime/size，Prism 保存后自动回传并刷新预览。
+
+## `.pzfx` 的处理
+
+`.pzfx` 不能直接套 `.prism` 的 zip 解析。实测把 `<Template>` 的 base64 解码再解压后，图形对象开头是 `PCFFGRA4`，是 GraphPad 私有序列化；图标题、轴标题、数据文本虽然可见，但没有可用的 Graph 列表和布局，无法用开源代码重绘。
+
+因此 `.pzfx` 走“上传时转换”：
+
+1. `pzfx2prism.ps1` 生成一个 Prism 脚本：`Open <pzfx>`、`Save <tmp.prism>`、`Quit`；
+2. 用 Prism 10/11 隐藏启动脚本，把 `.pzfx` 另存为 `.prism`；
+3. 转换结果放在 `storage/renders/<asset>.pzfx.prism`，旁边写 `.sha1`；同一 sha1 直接复用；
+4. 后续 Graph 枚举与 OLE 渲染完全复用 `.prism` 链路；
+5. 原 `.pzfx` 不替换、不改名，编辑仍打开原文件；保存回传后 sha1 变化，转换缓存失效，重新生成全部 PNG。
+
+前提是 Prism 10/11 完整版。Viewer 模式不能保存 `.prism`；Prism 7/8/9 不认识新格式。转换失败时上传响应带 `previewError`，页面显示失败原因，不会回退到截屏或伪造 PNG。
